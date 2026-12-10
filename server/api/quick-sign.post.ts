@@ -15,6 +15,10 @@ const RELOGIN_COOLDOWN_MS = 6 * 60 * 60 * 1000
 const globalForRelogin = globalThis as unknown as { __cxLastAutoLogin?: Map<string, number> }
 const lastAutoLogin = globalForRelogin.__cxLastAutoLogin ??= new Map<string, number>()
 
+// 默认连「自动重登」都不做（NUXT_AUTO_RELOGIN=false）：
+// 登录态过期就明确提示，让你自己决定要不要重新登录，绝不偷偷再调登录接口。
+const AUTO_RELOGIN_ENABLED = process.env.NUXT_AUTO_RELOGIN === 'true'
+
 function extractActivityId(text: string) {
   const patterns = [
     /(?:activePrimaryId|propertyId|activeId|aid)=(\d{6,})/i,
@@ -90,29 +94,34 @@ export default defineEventHandler(async (event) => {
     }
 
     if (html.includes('用户未登录') && account.username && account.password) {
-      const last = lastAutoLogin.get(account.uid) ?? 0
-      if (Date.now() - last < RELOGIN_COOLDOWN_MS) {
-        result = '学习通登录态失效了。为避免频繁登录触发风控，请先用手机 App 正常登录一次，再回面板手动点「重新登录」'
+      if (!AUTO_RELOGIN_ENABLED) {
+        result = '学习通登录态过期了。请在手机 App 里正常打开一次学习通，然后在面板点「重新登录」再试（本工具已默认不自动登录）'
       }
       else {
-        lastAutoLogin.set(account.uid, Date.now())
-        const fresh = new Cx({ username: account.username, password: account.password })
-        const loginResult = await fresh.login().catch(() => null)
-        if (fresh.user.logged) {
-          cx = fresh
-          html = ''
-          await prisma.cxAccount.update({
-            where: { uid: fresh.user.uid },
-            data: {
-              cookies: fresh.getCookie('', 'json') as any,
-              info: fresh.user as any,
-              lastLoginTime: new Date(),
-            },
-          })
-          CXMap.set(String(fresh.user.uid), fresh)
+        const last = lastAutoLogin.get(account.uid) ?? 0
+        if (Date.now() - last < RELOGIN_COOLDOWN_MS) {
+          result = '学习通登录态失效了。为避免频繁登录触发风控，请先用手机 App 正常登录一次，再回面板手动点「重新登录」'
         }
         else {
-          result = `学习通登录态失效，自动重登也没成功${loginResult ? `（${loginResult}）` : ''}：请到面板里重新登录一次这个账号`
+          lastAutoLogin.set(account.uid, Date.now())
+          const fresh = new Cx({ username: account.username, password: account.password })
+          const loginResult = await fresh.login().catch(() => null)
+          if (fresh.user.logged) {
+            cx = fresh
+            html = ''
+            await prisma.cxAccount.update({
+              where: { uid: fresh.user.uid },
+              data: {
+                cookies: fresh.getCookie('', 'json') as any,
+                info: fresh.user as any,
+                lastLoginTime: new Date(),
+              },
+            })
+            CXMap.set(String(fresh.user.uid), fresh)
+          }
+          else {
+            result = `学习通登录态失效，自动重登也没成功${loginResult ? `（${loginResult}）` : ''}：请到面板里重新登录一次这个账号`
+          }
         }
       }
     }

@@ -103,7 +103,10 @@
     }
   });
 
+  var submitted = false;
+
   go.addEventListener('click', function () {
+    if (submitted) { show('这次已经提交过了，不要重复点', 'bad'); return; }
     var info = parseLink();
     var file = photoEl.files && photoEl.files[0];
     if (!linkEl.value.trim()) { show('先把签到链接粘进来', 'bad'); return; }
@@ -114,18 +117,30 @@
     fd.append('link', linkEl.value.trim());
     fd.append('photo', file, file.name || 'photo.jpg');
 
+    submitted = true;
     go.disabled = true;
-    show('正在提交，别关页面…', 'busy');
+    show('正在提交，别关页面…（只提交这一次）', 'busy');
 
     fetch('/api/quick-sign', { method: 'POST', body: fd })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
         var d = res.j && res.j.data;
-        if (res.ok && d && d.result) { show('✅ ' + d.result, 'ok'); }
-        else { show('❌ ' + ((res.j && (res.j.message || res.j.statusMessage)) || '提交失败'), 'bad'); }
+        if (res.ok && d && d.result) {
+          show('✅ ' + d.result, 'ok');
+          go.textContent = '已完成';
+          // 成功后保持禁用，防止手抖再点一次
+          return;
+        }
+        // 只有失败才允许重试
+        submitted = false;
+        go.disabled = false;
+        show('❌ ' + ((res.j && (res.j.message || res.j.statusMessage)) || '提交失败'), 'bad');
       })
-      .catch(function (e) { show('❌ 请求出错：' + (e && e.message ? e.message : e), 'bad'); })
-      .then(function () { go.disabled = false; });
+      .catch(function (e) {
+        submitted = false;
+        go.disabled = false;
+        show('❌ 请求出错：' + (e && e.message ? e.message : e), 'bad');
+      });
   });
 })();
 </script>
