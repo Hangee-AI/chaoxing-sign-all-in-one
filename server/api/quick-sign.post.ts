@@ -79,6 +79,23 @@ export default defineEventHandler(async (event) => {
     )
   }
 
+  // —— 用量护栏：防止手抖/反复重试把自己送进风控（不是绕过检测，是少触发）——
+  const dayStart = new Date()
+  dayStart.setHours(0, 0, 0, 0)
+  const usedToday = await prisma.signLog.count({
+    where: { accountId: account.uid, mode: SignMode.Manual, time: { gte: dayStart } },
+  })
+  if (usedToday >= 3) {
+    return ResOp.error(429, '今天已经提交过 3 次了，先别再试了——频繁提交本身就是「异常访问」的特征，明天或找老师处理')
+  }
+  const lastAttempt = await prisma.signLog.findFirst({
+    where: { accountId: account.uid, mode: SignMode.Manual },
+    orderBy: { time: 'desc' },
+  })
+  if (lastAttempt && Date.now() - lastAttempt.time.getTime() < 60_000) {
+    return ResOp.error(429, '刚提交过不到 1 分钟，别重复点——等一分钟再说')
+  }
+
   let cx = resolveCx(account)
   const filename = photo.filename || 'photo.jpg'
 
