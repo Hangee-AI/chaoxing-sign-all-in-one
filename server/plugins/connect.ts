@@ -6,8 +6,16 @@ process.on('unhandledRejection', (reason: any) => {
 
 export default defineNitroPlugin(async (_nitroApp) => {
   // 开机时恢复上次开启过的自动签到轮询。
-  // 原先这里跑的是环信 IM 长连接(initIMConnection)，但学习通网页版聊天需要手机扫码激活，
+  // 原先这里跑的是环信 IM 长连接(initIMConnection)，但学习版聊天需要手机扫码激活，
   // 未激活时拿不到 token，所以先用轮询班级活动列表兜底。
+  //
+  // ⚠️ 2026-12-10 起默认不启动（NUXT_AUTO_SIGN=false）：
+  // 每 60 秒拉一遍全部课程活动列表是学习通判定「异常访问」的高危特征，已因此被限权。
+  if (!AUTO_SIGN_ENABLED) {
+    console.log('[自动签到] 已关闭（NUXT_AUTO_SIGN=false），不做任何后台轮询')
+    return
+  }
+
   try {
     const accounts = await prisma.cxAccount.findMany({
       where: {
