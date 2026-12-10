@@ -436,8 +436,9 @@ export class Cx {
   }
 
   // 返回空串表示群签到页可用、可以提交
-  async preSignGroup(activityId: string, chatId: string) {
-    const text = await this.groupSignPage(activityId, chatId)
+  // html 可选：调用方已经拉过签到页时直接传进来，避免同一个页面重复请求（减少风控风险）
+  async preSignGroup(activityId: string, chatId: string, html?: string) {
+    const text = html || await this.groupSignPage(activityId, chatId)
 
     const $ = cheerio.load(text)
     const status = $('#statuscontent').text().trim().replaceAll(/[\n\s]/g, '')

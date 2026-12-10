@@ -31,6 +31,11 @@ Chaoxing (学习通) auto sign-in · all sign types · full features · includin
 
 - [docs/GROUP-SIGN.md](./docs/GROUP-SIGN.md) —— 群签到协议、为什么必须人工交一次链接
 - [docs/PITFALLS.md](./docs/PITFALLS.md) —— Windows + WSL 下会静默失败的那些坑
+- [docs/SAFE-USE.md](./docs/SAFE-USE.md) —— **被学习通限权之后必读**：风控原因、已做的降频改造、以后的使用规矩
+
+> ⚠️ 2026-12-10 起**自动签到默认关闭**（`NUXT_AUTO_SIGN=false`）：
+> 每 60 秒轮询一遍课程列表是学习通判定「异常访问」的高危特征，已收到过 `API_ACCESS_BLOCKED` 限权。
+> 现在只保留「贴链接 + 选照片提交」这种低频手动用法；自动重登也有 6 小时冷却。
 
 [更多帮助](./content/help.md)
 

@@ -9,6 +9,12 @@ import { resolveCx } from '~~/server/utils/cx-instance'
 
 const MAX_PHOTO_SIZE = 10 * 1024 * 1024
 
+// 自动重登冷却：同一账号 6 小时内最多自动登录一次。
+// 频繁调 /api/login 是最容易被学习通判定「异常访问」的行为之一。
+const RELOGIN_COOLDOWN_MS = 6 * 60 * 60 * 1000
+const globalForRelogin = globalThis as unknown as { __cxLastAutoLogin?: Map<string, number> }
+const lastAutoLogin = globalForRelogin.__cxLastAutoLogin ??= new Map<string, number>()
+
 function extractActivityId(text: string) {
   const patterns = [
     /(?:activePrimaryId|propertyId|activeId|aid)=(\d{6,})/i,
@@ -74,8 +80,7 @@ export default defineEventHandler(async (event) => {
 
   let result = ''
   try {
-    // 学习通 cookies 过期时，签到页只会返回「用户未登录」，
-    // 直接往下走会得到误导性的「拿不到提交入口」，所以在库里密码可用时自动重登一次。
+    // 只拉一次签到页：既用来判断登录态，也复用给 preSignGroup，避免同一个页面请求两次
     let html = ''
     try {
       html = await cx.groupSignPage(activityId, chatId)
@@ -85,28 +90,36 @@ export default defineEventHandler(async (event) => {
     }
 
     if (html.includes('用户未登录') && account.username && account.password) {
-      const fresh = new Cx({ username: account.username, password: account.password })
-      const loginResult = await fresh.login().catch(() => null)
-      if (fresh.user.logged) {
-        cx = fresh
-        await prisma.cxAccount.update({
-          where: { uid: fresh.user.uid },
-          data: {
-            cookies: fresh.getCookie('', 'json') as any,
-            info: fresh.user as any,
-            lastLoginTime: new Date(),
-          },
-        })
-        CXMap.set(String(fresh.user.uid), fresh)
+      const last = lastAutoLogin.get(account.uid) ?? 0
+      if (Date.now() - last < RELOGIN_COOLDOWN_MS) {
+        result = '学习通登录态失效了。为避免频繁登录触发风控，请先用手机 App 正常登录一次，再回面板手动点「重新登录」'
       }
       else {
-        result = `学习通登录态失效，自动重登也没成功${loginResult ? `（${loginResult}）` : ''}：请到面板里重新登录一次这个账号`
+        lastAutoLogin.set(account.uid, Date.now())
+        const fresh = new Cx({ username: account.username, password: account.password })
+        const loginResult = await fresh.login().catch(() => null)
+        if (fresh.user.logged) {
+          cx = fresh
+          html = ''
+          await prisma.cxAccount.update({
+            where: { uid: fresh.user.uid },
+            data: {
+              cookies: fresh.getCookie('', 'json') as any,
+              info: fresh.user as any,
+              lastLoginTime: new Date(),
+            },
+          })
+          CXMap.set(String(fresh.user.uid), fresh)
+        }
+        else {
+          result = `学习通登录态失效，自动重登也没成功${loginResult ? `（${loginResult}）` : ''}：请到面板里重新登录一次这个账号`
+        }
       }
     }
 
     if (!result) {
-      // 先问一次状态：空串代表还能签，非空就是「您已签到过了」「签到已结束」之类的提示
-      const status = await cx.preSignGroup(activityId, chatId)
+      // 空串代表还能签，非空就是「您已签到过了」「签到已结束」之类的提示
+      const status = await cx.preSignGroup(activityId, chatId, html || undefined)
       result = status || await cx.signPhotoGroup(
         activityId,
         await cx.uploadPhotoToPan(photo.data, filename),
